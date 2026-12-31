@@ -15,6 +15,12 @@ from octodns.record import Record
 # TODO: remove __VERSION__ with the next major version release
 __version__ = __VERSION__ = '0.0.1'
 
+# Record.managed_by and the record argument to supports_warn_or_except
+# both arrived after octoDNS 1.23.0. This flag and the helpers that use
+# it can be removed once octodns>1.23.0 is this provider's minimum
+# required version.
+_HAS_MANAGED_BY = hasattr(Record, 'managed_by')
+
 
 class LinodeClientException(ProviderException):
     pass
@@ -115,6 +121,15 @@ class LinodeProvider(BaseProvider):
         self._domains = None
         self._zone_records = {}
 
+    def _manages(self, record):
+        return record.managed_by(self.id) if _HAS_MANAGED_BY else True
+
+    def _supports_warn_or_except(self, msg, fallback, record):
+        if _HAS_MANAGED_BY:
+            self.supports_warn_or_except(msg, fallback, record=record)
+        else:
+            self.supports_warn_or_except(msg, fallback)
+
     def _normalize_ttl(self, ttl):
         for valid in self.VALID_TTLS:
             if ttl <= valid:
@@ -145,28 +160,34 @@ class LinodeProvider(BaseProvider):
                 try:
                     self._srv_service_protocol(record)
                 except SupportsException as e:
-                    self.supports_warn_or_except(str(e), 'omitting record')
-                    desired.remove_record(record)
+                    if self._manages(record):
+                        self.supports_warn_or_except(str(e), 'omitting record')
+                        desired.remove_record(record)
+                    else:
+                        # removing it would make plan delete a live copy
+                        self.log.debug('%s; not managed by this target', e)
                     continue
 
             if record._type == 'CAA' and any(v.flags for v in record.values):
                 msg = f'CAA "flags" are not supported by Linode, {record.fqdn}'
                 fallback = 'they will be set to 0'
-                self.supports_warn_or_except(msg, fallback)
+                self._supports_warn_or_except(msg, fallback, record)
                 record = record.copy()
                 for value in record.values:
                     value.flags = 0
-                desired.add_record(record, replace=True)
+                # lenient since the zone already accepted the record
+                desired.add_record(record, replace=True, lenient=True)
 
             ttl = record.ttl
             normalized = self._normalize_ttl(ttl)
             if normalized != ttl:
                 msg = f'ttl {ttl} is not supported by Linode, {record.fqdn}'
                 fallback = f'rounding up to {normalized}'
-                self.supports_warn_or_except(msg, fallback)
+                self._supports_warn_or_except(msg, fallback, record)
                 record = record.copy()
                 record.ttl = normalized
-                desired.add_record(record, replace=True)
+                # lenient since the zone already accepted the record
+                desired.add_record(record, replace=True, lenient=True)
 
         return super()._process_desired_zone(desired)
 

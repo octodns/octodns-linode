@@ -50,7 +50,7 @@ providers:
 
 LinodeProvider supports A, AAAA, CAA, CNAME, MX, NS, PTR, SRV, and TXT records. Root/apex NS records are not supported since Linode manages a domain's own nameservers itself and doesn't expose them as editable records.
 
-A few of Linode's API limitations are worked around, with a warning logged (or an exception raised, if `strict_supports` is enabled) whenever they kick in:
+A few of Linode's API limitations are worked around, with a warning logged (or an exception raised, if `strict_supports` is enabled) whenever they kick in. With octoDNS versions after 1.23.0, they don't cause a warning or an error for records that are `ignored`, `excluded`, or not `included` for the provider, and those records are left as they are.
 
 * **TTLs**: Linode only accepts a specific, discrete set of `ttl_sec` values (300, 3600, 7200, 14400, 28800, 57600, 86400, 172800, 345600, 604800, 1209600, and 2419200) and rounds anything else up. To keep octoDNS from perpetually "fixing" a TTL that Linode is just going to round anyway, the provider rounds up before planning.
 * **CAA flags**: Linode's API has no `flags` field for CAA records, so any non-zero `flags` value is dropped and reported back as `0`.
